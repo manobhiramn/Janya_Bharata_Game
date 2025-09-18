@@ -1,0 +1,1210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Janya Bharata: The War for Bharata Varsha</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Teko:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Teko', sans-serif;
+            touch-action: manipulation; /* Prevents double-tap zoom on mobile */
+        }
+        /* Custom styles for the map */
+        .map-container svg {
+            width: 100%;
+            height: auto;
+        }
+        .sea {
+            fill: #4a7a9c; /* A nice sea blue color */
+        }
+        #india-outline {
+            fill: none;
+            stroke: rgba(255, 255, 255, 0.25); /* Faint white/grey outline */
+            stroke-width: 2px;
+            pointer-events: none; /* Make it non-interactive */
+        }
+        .territory {
+            cursor: pointer;
+            transition: all 0.2s ease-in-out;
+            stroke: #000; /* Black stroke for high contrast */
+            stroke-width: 3px; /* Thicker border for clarity */
+        }
+        .territory.unclaimed:hover {
+            filter: brightness(1.5);
+        }
+        .territory:hover, .territory.selected, .territory.selectable-target {
+            filter: brightness(1.2);
+            stroke: #fff;
+            stroke-width: 4px;
+        }
+        .territory.selected-source {
+             stroke: #00ff00; /* Bright green for selected attacker */
+             stroke-width: 5px;
+        }
+        .territory-label {
+            pointer-events: none;
+            font-size: 14px;
+            font-weight: 600;
+            fill: white;
+            text-anchor: middle;
+            paint-order: stroke;
+            stroke: black;
+            stroke-width: 2px;
+            stroke-linecap: butt;
+            stroke-linejoin: miter;
+        }
+        .army-count {
+            pointer-events: none;
+            font-size: 22px;
+            font-weight: 600;
+            fill: white;
+            text-anchor: middle;
+            paint-order: stroke;
+            stroke: black;
+            stroke-width: 3px;
+        }
+        /* Style for dice */
+        .dice {
+            width: 40px;
+            height: 40px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            font-weight: bold;
+            color: white;
+            border: 2px solid rgba(255, 255, 255, 0.5);
+            transition: transform 0.1s ease-in-out;
+        }
+        @keyframes roll {
+            0% { transform: rotate(0deg) scale(1.0); }
+            50% { transform: rotate(10deg) scale(1.1); }
+            100% { transform: rotate(-10deg) scale(1.1); }
+        }
+        .dice.rolling {
+            animation: roll 0.15s infinite alternate;
+        }
+        
+        /* Attack Animation */
+        #attack-line {
+            stroke: #ffdd00;
+            stroke-width: 4px;
+            stroke-linecap: round;
+            transition: stroke-dashoffset 0.5s ease-out;
+            filter: drop-shadow(0 0 3px #fff);
+        }
+
+        /* Faction Colors - Solid */
+        .bg-pandavas { background-color: #3498db; } /* Blue */
+        .bg-ustrakarnikas { background-color: #e74c3c; } /* Red */
+        .bg-ekapaadas { background-color: #2ecc71; } /* Green */
+        .bg-kauravas { background-color: #f1c40f; } /* Yellow */
+        .bg-neutral { background-color: #95a5a6; } /* Grey for unclaimed */
+
+        .fill-pandavas { fill: #3498db; }
+        .fill-ustrakarnikas { fill: #e74c3c; }
+        .fill-ekapaadas { fill: #2ecc71; }
+        .fill-kauravas { fill: #f1c40f; }
+        .fill-neutral { fill: #95a5a6; }
+
+        .border-pandavas { border-color: #3498db; }
+        .border-ustrakarnikas { border-color: #e74c3c; }
+        .border-ekapaadas { border-color: #2ecc71; }
+        .border-kauravas { border-color: #f1c40f; }
+        
+        .text-pandavas { color: #3498db; }
+        .text-ustrakarnikas { color: #e74c3c; }
+        .text-ekapaadas { color: #2ecc71; }
+        .text-kauravas { color: #f1c40f; }
+
+
+        .status-dot {
+            width: 12px;
+            height: 12px;
+            min-width: 12px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 8px;
+        }
+    </style>
+</head>
+<body class="bg-gray-800 text-white overflow-hidden h-screen flex flex-col">
+
+    <!-- Game Setup Modal -->
+    <div id="setup-modal" class="fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center z-50">
+        <div class="bg-gray-900 p-8 rounded-lg shadow-2xl w-11/12 max-w-lg">
+            <h1 class="text-4xl md:text-5xl font-bold mb-2 text-center">Janya Bharata</h1>
+            <h2 class="text-2xl md:text-3xl mb-6 text-center">The War for Bharata Varsha</h2>
+            <p class="mb-6 text-gray-300 text-center">Select your faction to begin the conquest!</p>
+            <div id="faction-selection" class="grid grid-cols-2 gap-4">
+                <!-- Faction buttons will be generated here by JS -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Game UI -->
+    <div id="game-ui" class="hidden h-screen w-screen flex flex-col md:flex-row">
+        <!-- Map Area -->
+        <main class="w-full md:w-3/4 h-2/3 md:h-full bg-gray-700 relative overflow-auto">
+            <div id="map-container" class="w-full h-full flex items-center justify-center">
+                <!-- SVG Map is injected here by JS -->
+            </div>
+            <div id="floating-message" class="absolute top-4 left-1/2 -translate-x-1/2 bg-black bg-opacity-70 p-3 rounded-lg text-xl shadow-lg hidden"></div>
+            
+            <!-- Live Combat Display -->
+            <div id="live-combat-display" class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 bg-gray-900 bg-opacity-80 p-4 rounded-lg shadow-2xl text-center w-11/12 max-w-md pointer-events-none">
+                <div class="flex justify-around items-start">
+                    <!-- Attacker Info -->
+                    <div class="w-1/2 px-2">
+                        <h3 id="attacker-name-live" class="text-xl"></h3>
+                        <div id="attacker-dice-live" class="flex justify-center space-x-2 mt-2"></div>
+                    </div>
+                    <!-- Defender Info -->
+                    <div class="w-1/2 px-2">
+                        <h3 id="defender-name-live" class="text-xl"></h3>
+                        <div id="defender-dice-live" class="flex justify-center space-x-2 mt-2"></div>
+                    </div>
+                </div>
+                <div id="combat-result-live" class="text-lg mt-3 h-6"></div>
+            </div>
+        </main>
+
+        <!-- UI Panel -->
+        <aside class="w-full md:w-1/4 h-1/3 md:h-full bg-gray-900 p-4 flex flex-col shadow-inner">
+            <h1 class="text-3xl text-center font-bold border-b-2 border-gray-600 pb-2 mb-2">Current Turn</h1>
+            
+            <!-- Player Info -->
+            <div id="player-info" class="p-4 rounded-lg text-center mb-4 transition-all duration-300">
+                <h2 id="player-name" class="text-3xl font-bold"></h2>
+                <p id="player-faction" class="text-xl"></p>
+            </div>
+
+            <!-- Game State Info -->
+            <div class="bg-gray-800 p-4 rounded-lg mb-4 text-center">
+                <h3 class="text-2xl font-semibold" id="phase-title"></h3>
+                <p id="phase-instruction" class="text-gray-400 h-10"></p>
+            </div>
+
+            <!-- Action Button -->
+            <div class="my-auto">
+                <button id="action-button" class="w-full py-4 text-2xl font-bold rounded-lg transition-all duration-300 transform hover:scale-105 shadow-lg"></button>
+            </div>
+
+            <!-- Kingdom Status -->
+            <div class="bg-gray-800 p-2 rounded-lg my-4">
+                <h3 class="text-xl text-center mb-2">Kingdom Status</h3>
+                <div id="status-list" class="text-sm space-y-2 text-base">
+                    <!-- Player status will be injected here -->
+                </div>
+            </div>
+
+            <!-- Game Log -->
+            <div class="flex-grow bg-gray-800 rounded-lg p-2 flex flex-col min-h-0">
+                <h3 class="text-xl text-center mb-2">Game Log</h3>
+                <div id="game-log" class="text-sm text-gray-300 flex-grow overflow-y-auto space-y-1 pr-2"></div>
+            </div>
+        </aside>
+    </div>
+    
+    <!-- Army Mover Modal -->
+    <div id="army-mover-modal" class="hidden fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center z-40 p-4">
+        <div class="bg-gray-900 p-6 rounded-lg shadow-2xl text-center w-full max-w-sm">
+            <h2 id="mover-title" class="text-3xl font-bold mb-4">Move Armies</h2>
+            <p id="mover-description" class="mb-4"></p>
+            <div class="flex items-center justify-center space-x-4 my-4">
+                <button id="mover-minus" class="w-12 h-12 text-3xl bg-red-600 rounded-full">-</button>
+                <span id="mover-amount" class="text-4xl font-bold w-20 text-center">1</span>
+                <button id="mover-plus" class="w-12 h-12 text-3xl bg-green-600 rounded-full">+</button>
+            </div>
+            <input id="mover-slider" type="range" min="1" max="10" value="1" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer">
+            <button id="mover-confirm" class="mt-6 bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-8 rounded-lg text-xl">Confirm</button>
+        </div>
+    </div>
+
+
+    <script>
+        // =================================================================
+        // SCRIPT-WIDE SCOPE & SETUP
+        // =================================================================
+        document.addEventListener('DOMContentLoaded', () => {
+
+            // --- GAME CONFIGURATION ---
+            const FACTIONS = {
+                'Pandavas': { colorClass: 'pandavas', color: '#3498db' }, // Blue
+                'Ustrakarnikas': { colorClass: 'ustrakarnikas', color: '#e74c3c' }, // Red
+                'Ekapaadas': { colorClass: 'ekapaadas', color: '#2ecc71' }, // Green
+                'Kauravas': { colorClass: 'kauravas', color: '#f1c40f' }, // Yellow
+            };
+
+            const TERRITORIES = {
+                kamboja: { name: 'Kamboja', neighbors: ['gandhara'], x: 155, y: 110 },
+                gandhara: { name: 'Gandhara', neighbors: ['kamboja', 'sindhu', 'kuru'], x: 230, y: 180 },
+                sindhu: { name: 'Sindhu', neighbors: ['gandhara', 'matsya', 'avanti'], x: 160, y: 280 },
+                kuru: { name: 'Kuru', neighbors: ['gandhara', 'panchala', 'surasena', 'matsya'], x: 330, y: 220 },
+                panchala: { name: 'Panchala', neighbors: ['kuru', 'kosala', 'surasena'], x: 420, y: 270 },
+                kosala: { name: 'Kosala', neighbors: ['panchala', 'malla', 'kasi', 'vatsa'], x: 490, y: 350 },
+                malla: { name: 'Malla', neighbors: ['kosala', 'anga', 'vanga'], x: 590, y: 380 },
+                vanga: { name: 'Vanga', neighbors: ['malla', 'anga', 'kalinga'], x: 720, y: 450 },
+                anga: { name: 'Anga', neighbors: ['malla', 'vanga', 'magadha', 'kasi'], x: 650, y: 480 },
+                magadha: { name: 'Magadha', neighbors: ['anga', 'kasi', 'kalinga'], x: 600, y: 550 },
+                kalinga: { name: 'Kalinga', neighbors: ['vanga', 'magadha', 'ashmaka', 'chola'], x: 590, y: 680 },
+                kasi: { name: 'Kasi', neighbors: ['kosala', 'anga', 'magadha', 'vatsa'], x: 510, y: 470 },
+                vatsa: { name: 'Vatsa', neighbors: ['kosala', 'kasi', 'cheti', 'surasena'], x: 450, y: 430 },
+                surasena: { name: 'Surasena', neighbors: ['kuru', 'panchala', 'vatsa', 'matsya'], x: 350, y: 330 },
+                matsya: { name: 'Matsya', neighbors: ['sindhu', 'kuru', 'surasena', 'avanti'], x: 260, y: 320 },
+                avanti: { name: 'Avanti', neighbors: ['sindhu', 'matsya', 'vidarbha', 'cheti'], x: 230, y: 450 },
+                cheti: { name: 'Cheti', neighbors: ['vatsa', 'avanti', 'vidarbha', 'ashmaka'], x: 390, y: 530 },
+                vidarbha: { name: 'Vidarbha', neighbors: ['avanti', 'cheti', 'ashmaka'], x: 310, y: 600 },
+                ashmaka: { name: 'Ashmaka', neighbors: ['kalinga', 'cheti', 'vidarbha', 'chola'], x: 450, y: 640 },
+                chola: { name: 'Chola', neighbors: ['kalinga', 'ashmaka', 'pandya'], x: 430, y: 780 },
+                pandya: { name: 'Pandya', neighbors: ['chola'], x: 350, y: 880 }
+            };
+
+            const MAP_SVG = `
+            <svg viewBox="0 0 900 1000" preserveAspectRatio="xMidYMid meet">
+                <rect class="sea" width="100%" height="100%" />
+                <path id="india-outline" d="M200.5,91.5 C108.5,88.5 115,257.5 137,305 C139,400 153,446 213.5,511.5 C247,572 274,611 301,650 C348.5,677 371.5,730 329,871 C350,916 401,930.5 440,892 C479,853.5 525,753 490,793 C455,833 465,729 507,700 C549,671 618,727 659,737 C700,747 744.5,690 740,643 C735.5,596 759,491 711,421 C679.5,399 634.5,390 600,369 C565.5,348 507,329 456,269 C403.5,218 367,203 330.5,188 C314.2,190.4 280,165 245.8,139.6 C241,126 200.5,91.5 200.5,91.5Z" />
+                <path id="kamboja" class="territory" d="M200.5,91.5C241,126 198,162.5 158.5,153.5C119,144.5 108.5,88.5 200.5,91.5Z"/>
+                <path id="gandhara" class="territory" d="M159,154C186.5,203 221.5,235 254,233C286.5,231 314.2,190.4 280,165C245.8,139.6 198.5,163 159,154Z"/>
+                <path id="sindhu" class="territory" d="M137,305C115,257.5 131.5,205 159,154C186.5,203 221.5,235 254,233C286.5,231 269.5,267 240,294C210.5,321 159,352.5 137,305Z"/>
+                <path id="kuru" class="territory" d="M280,165C245.8,139.6 268,250 290,274C312,298 349.5,316 376,289C402.5,262 403.5,218 367,203C330.5,188 314.2,190.4 280,165Z"/>
+                <path id="panchala" class="territory" d="M435,334C406,343.5 381.5,306.5 376,289C349.5,316 403.5,218 456,269C479,299.5 464,324.5 435,334Z"/>
+                <path id="kosala" class="territory" d="M504,420C468,438.5 437,365.5 448,397C426,428 435,334 507,329C535,358.5 540,401.5 504,420Z"/>
+                <path id="malla" class="territory" d="M613,454C581,476.5 540,401.5 504,420C535,358.5 565.5,348 600,369C634.5,390 645,431.5 613,454Z"/>
+                <path id="vanga" class="territory" d="M724,514C689,537 645,431.5 613,454C634.5,390 679.5,399 711,421C742.5,443 759,491 724,514Z"/>
+                <path id="anga" class="territory" d="M596,524C628,499.5 635,579 668,568C701,557 759,491 724,514C689,537 645,431.5 613,454C581,476.5 596.5,491.5 596,524Z"/>
+                <path id="magadha" class="territory" d="M628,642C593.5,661.5 564,548.5 596,524C628,499.5 635,579 668,568C701,557 662.5,622.5 628,642Z"/>
+                <path id="kalinga" class="territory" d="M628,642C662.5,622.5 701,557 724,514C759,491 735.5,596 740,643C744.5,690 700,747 659,737C618,727 593.5,661.5 628,642Z"/>
+                <path id="kasi" class="territory" d="M491,489C519,459.5 564,548.5 596,524C628,499.5 645,431.5 613,454C581,476.5 540,401.5 504,420C468,438.5 496.5,455.5 491,489Z"/>
+                <path id="vatsa" class="territory" d="M394,475C370,444 387,402 448,397C426,428 468,438.5 504,420C519,459.5 491,489 463,518.5C418,506 394,475 394,475Z"/>
+                <path id="surasena" class="territory" d="M359,348C387,402 426,428 448,397C470,366 464,324.5 435,334C406,343.5 381.5,306.5 359,348Z"/>
+                <path id="matsya" class="territory" d="M240,294C210.5,321 239,331.5 264,354C289,376.5 336.5,389.5 359,348C381.5,306.5 402.5,262 376,289C349.5,316 334,322 312,298C290,274 269.5,267 240,294Z"/>
+                <path id="avanti" class="territory" d="M251,480C213.5,511.5 167,492 153,446C139,400 115,357.5 137,305C159,352.5 210.5,321 240,294C264,354 289,376.5 251,480Z"/>
+                <path id="cheti" class="territory" d="M400,593C360,599 303.5,559 251,480C288.5,448.5 314,481 351,497C388,513 394,475 425,510C456,545 440,587 400,593Z"/>
+                <path id="vidarbha" class="territory" d="M385,658C348.5,677 301,650 274,611C247,572 213.5,511.5 251,480C303.5,559 360,599 400,593C440,587 421.5,639 385,658Z"/>
+                <path id="ashmaka" class="territory" d="M385,658C421.5,639 465,729 507,700C549,671 518,615 487,580C456,545 440,587 400,593C360,599 406.5,629.5 385,658Z"/>
+                <path id="chola" class="territory" d="M390,775C371.5,730 348.5,677 385,658C421.5,639 465,729 507,700C549,671 525,753 490,793C455,833 408.5,820 390,775Z"/>
+                <path id="pandya" class="territory" d="M329,871C308,826 371.5,730 390,775C408.5,820 455,833 490,793C525,753 479,853.5 440,892C401,930.5 350,916 329,871Z"/>
+                <g id="territory-labels"></g>
+                <g id="army-labels"></g>
+                <g id="attack-animations"></g>
+            </svg>`;
+            document.getElementById('map-container').innerHTML = MAP_SVG;
+
+            // --- GAME STATE VARIABLES ---
+            let players = [];
+            let boardState = {};
+            let currentPlayerIndex = 0;
+            let gamePhase = ''; // 'placement', 'reinforcement', 'attack', 'fortify'
+            let reinforcementsToPlace = 0;
+            let isAnimating = false;
+            let afterCombatCallback = null;
+            let unclaimedTerritories = [];
+            let sourceTerritoryId = null;
+
+            // --- DOM ELEMENTS ---
+            const setupModal = document.getElementById('setup-modal');
+            const gameUi = document.getElementById('game-ui');
+            const factionSelectionDiv = document.getElementById('faction-selection');
+            const playerNameEl = document.getElementById('player-name');
+            const playerFactionEl = document.getElementById('player-faction');
+            const playerInfoDiv = document.getElementById('player-info');
+            const phaseTitleEl = document.getElementById('phase-title');
+            const phaseInstructionEl = document.getElementById('phase-instruction');
+            const actionButton = document.getElementById('action-button');
+            const gameLogDiv = document.getElementById('game-log');
+            const floatingMessage = document.getElementById('floating-message');
+            const armyMoverModal = document.getElementById('army-mover-modal');
+            const moverTitle = document.getElementById('mover-title');
+            const moverDescription = document.getElementById('mover-description');
+            const moverMinus = document.getElementById('mover-minus');
+            const moverPlus = document.getElementById('mover-plus');
+            const moverAmount = document.getElementById('mover-amount');
+            const moverSlider = document.getElementById('mover-slider');
+            const moverConfirm = document.getElementById('mover-confirm');
+            const liveCombatDisplay = document.getElementById('live-combat-display');
+            const attackerNameLiveEl = document.getElementById('attacker-name-live');
+            const defenderNameLiveEl = document.getElementById('defender-name-live');
+            const attackerDiceLiveDiv = document.getElementById('attacker-dice-live');
+            const defenderDiceLiveDiv = document.getElementById('defender-dice-live');
+            const combatResultLiveEl = document.getElementById('combat-result-live');
+            
+            // =================================================================
+            // GAME SETUP & INITIALIZATION
+            // =================================================================
+            
+            function init() {
+                // Populate faction selection buttons
+                factionSelectionDiv.innerHTML = '';
+                Object.keys(FACTIONS).forEach(name => {
+                    const faction = FACTIONS[name];
+                    const button = document.createElement('button');
+                    button.textContent = name;
+                    button.className = `w-full py-4 text-xl font-bold rounded-lg transition-all duration-300 transform hover:scale-105 shadow-lg bg-${faction.colorClass}`;
+                    button.onclick = () => selectFaction(name);
+                    factionSelectionDiv.appendChild(button);
+                });
+            }
+
+            function selectFaction(chosenFactionName) {
+                players = [];
+                const factionNames = Object.keys(FACTIONS);
+                players.push({ name: chosenFactionName, faction: chosenFactionName, isAI: false });
+                factionNames.filter(name => name !== chosenFactionName).forEach(name => {
+                    players.push({ name: `${name} (AI)`, faction: name, isAI: true });
+                });
+                players = players.sort(() => Math.random() - 0.5);
+                currentPlayerIndex = 0;
+                setupModal.style.display = 'none';
+                gameUi.style.display = 'flex';
+                startGame();
+            }
+
+
+            function startGame() {
+                // 1. Initialize board state
+                let territoryIds = Object.keys(TERRITORIES);
+                unclaimedTerritories = [...territoryIds];
+                territoryIds.forEach(id => {
+                    boardState[id] = { owner: null, armies: 0, path: document.getElementById(id) };
+                    boardState[id].path.classList.add('unclaimed');
+                });
+
+                // 2. Start the territory placement phase
+                addLog('The claiming of lands begins!');
+                updateAllTerritoryDisplays();
+                updateGameStatus();
+                startPlacementPhase();
+            }
+            
+            // =================================================================
+            // CORE GAME LOOP & PHASES
+            // =================================================================
+            function startPlacementPhase() {
+                gamePhase = 'placement';
+                const currentPlayer = players[currentPlayerIndex];
+                
+                if (unclaimedTerritories.length === 0) {
+                    addLog('All lands have been claimed! Now, amass your armies.');
+                    startInitialReinforcementPhase();
+                    return;
+                }
+
+                updatePlayerDisplay();
+                updatePhaseDisplay();
+                
+                if (currentPlayer.isAI) {
+                    setTimeout(runAIPlacement, 500);
+                }
+            }
+
+            function startInitialReinforcementPhase() {
+                gamePhase = 'initial_reinforcement';
+                currentPlayerIndex = 0; 
+                players.forEach(p => {
+                    p.armiesToPlace = 20; 
+                });
+                nextInitialReinforcementTurn();
+            }
+
+            function nextInitialReinforcementTurn() {
+                const totalArmiesLeft = players.reduce((sum, p) => sum + p.armiesToPlace, 0);
+                if (totalArmiesLeft === 0) {
+                    addLog('All armies have been deployed. Let the war begin!');
+                    currentPlayerIndex = 0; 
+                    startTurn();
+                    return;
+                }
+
+                const currentPlayer = players[currentPlayerIndex];
+
+                if (currentPlayer.armiesToPlace === 0) {
+                    currentPlayerIndex = (currentPlayerIndex + 1) % players.length;
+                    nextInitialReinforcementTurn();
+                    return;
+                }
+                
+                updatePlayerDisplay();
+                updatePhaseDisplay();
+
+                if (currentPlayer.isAI) {
+                    setTimeout(runAIInitialReinforcement, 500);
+                }
+            }
+
+
+            function startTurn() {
+                gamePhase = 'turn_start';
+                const currentPlayer = players[currentPlayerIndex];
+                
+                const owners = new Set(Object.values(boardState).map(t => t.owner).filter(o => o));
+                if (owners.size === 1) {
+                    endGame(players.find(p => p.faction === owners.values().next().value));
+                    return;
+                }
+                
+                const playerTerritoryCount = Object.values(boardState).filter(t => t.owner === currentPlayer.faction).length;
+                if (playerTerritoryCount === 0) {
+                    addLog(`${currentPlayer.name} has been eliminated!`);
+                    endTurn();
+                    return;
+                }
+
+                addLog(`--- ${currentPlayer.name}'s turn ---`);
+                
+                reinforcementsToPlace = Math.max(3, Math.floor(playerTerritoryCount / 3));
+
+                updatePlayerDisplay();
+                startReinforcementPhase();
+            }
+
+            function endTurn() {
+                updateGameStatus();
+                currentPlayerIndex = (currentPlayerIndex + 1) % players.length;
+                startTurn();
+            }
+
+            function startReinforcementPhase() {
+                gamePhase = 'reinforcement';
+                updatePhaseDisplay();
+                if (players[currentPlayerIndex].isAI) {
+                    runAIReinforcement();
+                }
+            }
+
+            function startAttackPhase() {
+                gamePhase = 'attack';
+                sourceTerritoryId = null;
+                clearAllHighlights();
+                updatePhaseDisplay();
+                if (players[currentPlayerIndex].isAI) {
+                     setTimeout(runAIAttack, 1000);
+                }
+            }
+
+            function startFortifyPhase() {
+                gamePhase = 'fortify';
+                sourceTerritoryId = null;
+                clearAllHighlights();
+                updatePhaseDisplay();
+                if (players[currentPlayerIndex].isAI) {
+                    setTimeout(runAIFortify, 1000);
+                }
+            }
+
+            // =================================================================
+            // PLAYER ACTIONS & COMBAT
+            // =================================================================
+            
+            function endCombatAnimation() {
+                liveCombatDisplay.classList.add('hidden');
+                isAnimating = false;
+                clearAllHighlights();
+                if (afterCombatCallback) {
+                    setTimeout(() => {
+                        afterCombatCallback();
+                        afterCombatCallback = null;
+                    }, 250);
+                }
+            }
+
+            function resolveAttack(attackerId, defenderId, onCombatEnd) {
+                if (isAnimating) return;
+                isAnimating = true;
+                afterCombatCallback = onCombatEnd;
+
+                const attacker = players.find(p => p.faction === boardState[attackerId].owner);
+                const defender = players.find(p => p.faction === boardState[defenderId].owner);
+
+                addLog(`${attacker.name} attacks ${TERRITORIES[defenderId].name} from ${TERRITORIES[attackerId].name}!`);
+
+                const attackerArmyCount = boardState[attackerId].armies;
+                const defenderArmyCount = boardState[defenderId].armies;
+
+                const attackerDiceCount = Math.min(3, attackerArmyCount - 1);
+                const defenderDiceCount = Math.min(2, defenderArmyCount);
+
+                const attackerRolls = rollDice(attackerDiceCount);
+                const defenderRolls = rollDice(defenderDiceCount);
+                
+                showLiveCombat(attacker, defender, attackerId, defenderId, attackerRolls, defenderRolls);
+            }
+
+            function processCombatResults(attackerId, defenderId, attackerRolls, defenderRolls) {
+                 let attackerLosses = 0;
+                 let defenderLosses = 0;
+                 const comparisons = Math.min(attackerRolls.length, defenderRolls.length);
+
+                 for (let i = 0; i < comparisons; i++) {
+                     if (attackerRolls[i] > defenderRolls[i]) {
+                         defenderLosses++;
+                     } else {
+                         attackerLosses++;
+                     }
+                 }
+                
+                 boardState[attackerId].armies -= attackerLosses;
+                 boardState[defenderId].armies -= defenderLosses;
+
+                 let resultText = `Attacker loses ${attackerLosses} armies. Defender loses ${defenderLosses} armies.`;
+                 combatResultLiveEl.textContent = resultText;
+                 addLog(resultText);
+                 
+                 updateTerritoryDisplay(attackerId);
+                 updateTerritoryDisplay(defenderId);
+                 
+                 if (boardState[defenderId].armies <= 0) {
+                    setTimeout(() => captureTerritory(attackerId, defenderId, attackerRolls.length), 1500);
+                 } else {
+                    setTimeout(endCombatAnimation, 2000);
+                 }
+            }
+            
+            function captureTerritory(attackerId, defenderId, armiesToMove) {
+                const attackerFaction = boardState[attackerId].owner;
+                boardState[defenderId].owner = attackerFaction;
+                boardState[defenderId].armies = armiesToMove;
+                boardState[attackerId].armies -= armiesToMove;
+                
+                updateGameStatus();
+
+                combatResultLiveEl.textContent = `Victory! ${TERRITORIES[defenderId].name} has been conquered!`;
+                addLog(`${players.find(p=>p.faction === attackerFaction).name} has conquered ${TERRITORIES[defenderId].name}!`);
+                
+                updateTerritoryDisplay(attackerId);
+                updateTerritoryDisplay(defenderId);
+
+                const currentPlayer = players[currentPlayerIndex];
+                 if (!currentPlayer.isAI) {
+                    if (boardState[attackerId].armies > 1) {
+                        setTimeout(() => {
+                            showArmyMover(
+                                'Conquest Move',
+                                `Move additional armies to ${TERRITORIES[defenderId].name}.`,
+                                1, 
+                                boardState[attackerId].armies - 1,
+                                (amount) => {
+                                    boardState[attackerId].armies -= amount;
+                                    boardState[defenderId].armies += amount;
+                                    updateTerritoryDisplay(attackerId);
+                                    updateTerritoryDisplay(defenderId);
+                                    updateGameStatus();
+                                    hideArmyMover();
+                                    endCombatAnimation();
+                                }
+                            );
+                        }, 1000);
+                    } else {
+                        setTimeout(endCombatAnimation, 2000);
+                    }
+                 } else {
+                    const remainingToMove = Math.floor(Math.random() * (boardState[attackerId].armies - 1));
+                    if(remainingToMove > 0) {
+                        boardState[attackerId].armies -= remainingToMove;
+                        boardState[defenderId].armies += remainingToMove;
+                        addLog(`${currentPlayer.name} moves ${remainingToMove} additional armies into ${TERRITORIES[defenderId].name}.`);
+                        updateTerritoryDisplay(attackerId);
+                        updateTerritoryDisplay(defenderId);
+                    }
+                    setTimeout(endCombatAnimation, 2000);
+                 }
+            }
+            
+            // =================================================================
+            // AI LOGIC
+            // =================================================================
+            
+            function runAIPlacement() {
+                if (unclaimedTerritories.length > 0) {
+                    const randomIndex = Math.floor(Math.random() * unclaimedTerritories.length);
+                    const territoryToClaim = unclaimedTerritories[randomIndex];
+                    handleTerritoryClaim(territoryToClaim);
+                }
+            }
+
+            function runAIInitialReinforcement() {
+                const currentPlayer = players[currentPlayerIndex];
+                const playerTerritories = Object.keys(boardState).filter(id => boardState[id].owner === currentPlayer.faction);
+                if(playerTerritories.length > 0) {
+                    const randomTerritoryId = playerTerritories[Math.floor(Math.random() * playerTerritories.length)];
+                    boardState[randomTerritoryId].armies++;
+                    currentPlayer.armiesToPlace--;
+                    updateTerritoryDisplay(randomTerritoryId);
+                    updateGameStatus();
+                    currentPlayerIndex = (currentPlayerIndex + 1) % players.length;
+                    nextInitialReinforcementTurn();
+                }
+            }
+
+            function runAIReinforcement() {
+                const currentPlayer = players[currentPlayerIndex];
+                let tempReinforcements = reinforcementsToPlace;
+                while (tempReinforcements > 0) {
+                    const playerTerritories = Object.keys(boardState).filter(id => boardState[id].owner === currentPlayer.faction);
+                    if (playerTerritories.length === 0) break;
+
+                    const borderTerritories = playerTerritories.filter(id =>
+                        TERRITORIES[id].neighbors.some(nId => boardState[nId].owner !== currentPlayer.faction)
+                    );
+
+                    const targetTerritoryId = borderTerritories.length > 0 ?
+                        borderTerritories[Math.floor(Math.random() * borderTerritories.length)] :
+                        playerTerritories[Math.floor(Math.random() * playerTerritories.length)];
+                    
+                    boardState[targetTerritoryId].armies++;
+                    tempReinforcements--;
+                    updateTerritoryDisplay(targetTerritoryId);
+                }
+                
+                addLog(`${currentPlayer.name} reinforced their borders with ${reinforcementsToPlace} armies.`);
+                reinforcementsToPlace = 0;
+                
+                setTimeout(startAttackPhase, 1000);
+            }
+            
+            function runAIAttack() {
+                const currentPlayer = players[currentPlayerIndex];
+
+                const decideNextAction = () => {
+                    if (Math.random() > 0.4) {
+                        runAIAttack();
+                    } else {
+                        startFortifyPhase();
+                    }
+                };
+
+                const possibleAttacks = [];
+                const playerTerritories = Object.keys(boardState).filter(id => boardState[id].owner === currentPlayer.faction && boardState[id].armies > 1);
+                
+                playerTerritories.forEach(fromId => {
+                    TERRITORIES[fromId].neighbors.forEach(toId => {
+                        if (boardState[toId].owner !== currentPlayer.faction) {
+                            if(boardState[fromId].armies > boardState[toId].armies + 1) { 
+                                possibleAttacks.push({ from: fromId, to: toId });
+                            }
+                        }
+                    });
+                });
+
+                if (possibleAttacks.length > 0) {
+                    possibleAttacks.sort((a, b) => (boardState[b.from].armies / boardState[b.to].armies) - (boardState[a.from].armies / boardState[a.to].armies));
+                    const attack = possibleAttacks[0];
+
+                    highlightTerritory(attack.from, 'selected-source');
+                    highlightTerritory(attack.to, 'selectable-target');
+
+                    setTimeout(() => {
+                       resolveAttack(attack.from, attack.to, decideNextAction);
+                    }, 1000);
+                } else {
+                    addLog(`${currentPlayer.name} sees no worthy battles and prepares to fortify.`);
+                    startFortifyPhase();
+                }
+            }
+
+            function runAIFortify() {
+                const currentPlayer = players[currentPlayerIndex];
+                const playerTerritories = Object.keys(boardState).filter(id => boardState[id].owner === currentPlayer.faction);
+                
+                const sourceCandidates = playerTerritories.filter(id => 
+                    boardState[id].armies > 1 && !TERRITORIES[id].neighbors.every(nId => boardState[nId].owner === currentPlayer.faction)
+                );
+                
+                const interiorCandidates = playerTerritories.filter(id => 
+                    boardState[id].armies > 1 && TERRITORIES[id].neighbors.every(nId => boardState[nId].owner === currentPlayer.faction)
+                );
+
+                if (interiorCandidates.length > 0 && sourceCandidates.length > 0) {
+                    const source = interiorCandidates[Math.floor(Math.random() * interiorCandidates.length)];
+                    const destination = sourceCandidates[Math.floor(Math.random() * sourceCandidates.length)];
+                    
+                    if (isPathBetween(source, destination, currentPlayer.faction)) {
+                        const armiesToMove = boardState[source].armies - 1;
+                        if(armiesToMove > 0) {
+                            boardState[source].armies -= armiesToMove;
+                            boardState[destination].armies += armiesToMove;
+                            addLog(`${currentPlayer.name} fortified ${TERRITORIES[destination].name} from ${TERRITORIES[source].name} with ${armiesToMove} armies.`);
+                            updateTerritoryDisplay(source);
+                            updateTerritoryDisplay(destination);
+                        }
+                    }
+                }
+                
+                setTimeout(endTurn, 1500);
+            }
+
+            // =================================================================
+            // UI & EVENT HANDLING
+            // =================================================================
+            function handleTerritoryClaim(territoryId) {
+                const currentPlayer = players[currentPlayerIndex];
+                boardState[territoryId].owner = currentPlayer.faction;
+                boardState[territoryId].armies = 1;
+                boardState[territoryId].path.classList.remove('unclaimed');
+
+                unclaimedTerritories = unclaimedTerritories.filter(id => id !== territoryId);
+
+                addLog(`${currentPlayer.name} claimed ${TERRITORIES[territoryId].name}.`);
+                updateTerritoryDisplay(territoryId);
+                updateGameStatus();
+                
+                currentPlayerIndex = (currentPlayerIndex + 1) % players.length;
+                startPlacementPhase();
+            }
+
+
+            function onTerritoryClick(e) {
+                const territoryId = e.target.id;
+                const currentPlayer = players[currentPlayerIndex];
+
+                if (isAnimating || currentPlayer.isAI || !territoryId || !boardState[territoryId]) return;
+
+                const territoryState = boardState[territoryId];
+
+                switch (gamePhase) {
+                    case 'placement':
+                        if (territoryState.owner === null) {
+                           handleTerritoryClaim(territoryId);
+                        }
+                        break;
+                    case 'initial_reinforcement':
+                        if (territoryState.owner === currentPlayer.faction) {
+                            territoryState.armies++;
+                            currentPlayer.armiesToPlace--;
+                            updateTerritoryDisplay(territoryId);
+                            updateGameStatus();
+                            currentPlayerIndex = (currentPlayerIndex + 1) % players.length;
+                            nextInitialReinforcementTurn();
+                        }
+                        break;
+                    case 'reinforcement':
+                        if (territoryState.owner === currentPlayer.faction && reinforcementsToPlace > 0) {
+                            territoryState.armies++;
+                            reinforcementsToPlace--;
+                            updateTerritoryDisplay(territoryId);
+                            updatePhaseDisplay();
+                            updateGameStatus();
+                            if(reinforcementsToPlace === 0) {
+                                addLog('All reinforcements have been deployed.');
+                            }
+                        }
+                        break;
+                    case 'attack':
+                        if (!sourceTerritoryId) {
+                            if (territoryState.owner === currentPlayer.faction && territoryState.armies > 1) {
+                                sourceTerritoryId = territoryId;
+                                highlightTerritory(territoryId, 'selected-source');
+                                highlightNeighboringEnemies(territoryId);
+                                phaseInstructionEl.textContent = `Select an adjacent enemy territory to attack.`;
+                            }
+                        } else {
+                            if (territoryId === sourceTerritoryId) {
+                                sourceTerritoryId = null;
+                                clearAllHighlights();
+                                phaseInstructionEl.textContent = 'Select one of your territories to attack from.';
+                                return;
+                            }
+                            
+                            const isNeighbor = TERRITORIES[sourceTerritoryId].neighbors.includes(territoryId);
+                            const isEnemy = territoryState.owner !== currentPlayer.faction;
+
+                            if (isNeighbor && isEnemy) {
+                                resolveAttack(sourceTerritoryId, territoryId, () => {
+                                    if (gamePhase === 'attack') {
+                                        phaseInstructionEl.textContent = 'Select one of your territories to attack from.';
+                                    }
+                                });
+                                sourceTerritoryId = null;
+                                clearAllHighlights();
+                            } else {
+                                showFloatingMessage("Invalid target. Select an adjacent enemy.");
+                                sourceTerritoryId = null;
+                                clearAllHighlights();
+                                phaseInstructionEl.textContent = 'Select one of your territories to attack from.';
+                            }
+                        }
+                        break;
+                    case 'fortify':
+                        if (!sourceTerritoryId) {
+                            if (territoryState.owner === currentPlayer.faction && territoryState.armies > 1) {
+                                sourceTerritoryId = territoryId;
+                                highlightTerritory(territoryId, 'selected-source');
+                                phaseInstructionEl.textContent = `Select a connected territory to move armies to.`;
+                            }
+                        } else {
+                            if (territoryId === sourceTerritoryId) {
+                                sourceTerritoryId = null;
+                                clearAllHighlights();
+                                phaseInstructionEl.textContent = 'Select a territory to move armies from.';
+                                return;
+                            }
+                            if (territoryState.owner === currentPlayer.faction) {
+                                if (isPathBetween(sourceTerritoryId, territoryId, currentPlayer.faction)) {
+                                    const maxMove = boardState[sourceTerritoryId].armies - 1;
+                                    showArmyMover(
+                                        'Fortify Position',
+                                        `Move armies from ${TERRITORIES[sourceTerritoryId].name} to ${TERRITORIES[territoryId].name}`,
+                                        1, maxMove,
+                                        (amount) => {
+                                            boardState[sourceTerritoryId].armies -= amount;
+                                            boardState[territoryId].armies += amount;
+                                            updateTerritoryDisplay(sourceTerritoryId);
+                                            updateTerritoryDisplay(territoryId);
+                                            addLog(`Fortified ${TERRITORIES[territoryId].name} with ${amount} armies.`);
+                                            hideArmyMover();
+                                            endTurn();
+                                        }
+                                    );
+                                } else {
+                                    showFloatingMessage("Can only fortify between connected territories.");
+                                }
+                            }
+                        }
+                        break;
+                }
+            }
+
+            actionButton.addEventListener('click', () => {
+                const currentPlayer = players[currentPlayerIndex];
+                if (currentPlayer.isAI) return;
+
+                switch (gamePhase) {
+                    case 'reinforcement':
+                        if (reinforcementsToPlace === 0) {
+                            startAttackPhase();
+                        } else {
+                            showFloatingMessage(`You must place all ${reinforcementsToPlace} armies.`);
+                        }
+                        break;
+                    case 'attack':
+                        startFortifyPhase();
+                        break;
+                    case 'fortify':
+                        addLog(`${currentPlayer.name} chooses not to fortify.`);
+                        endTurn();
+                        break;
+                }
+            });
+
+            function updateAllTerritoryDisplays() {
+                Object.keys(TERRITORIES).forEach(updateTerritoryDisplay);
+            }
+
+            function updateTerritoryDisplay(territoryId) {
+                const territory = boardState[territoryId];
+                const factionInfo = FACTIONS[territory.owner];
+
+                if (territory.path) {
+                    if (factionInfo) {
+                        territory.path.setAttribute('class', `territory fill-${factionInfo.colorClass}`);
+                    } else {
+                        territory.path.setAttribute('class', `territory fill-neutral unclaimed`);
+                    }
+                }
+                
+                let armyLabel = document.getElementById(`army-${territoryId}`);
+                if (!armyLabel) {
+                    const g = document.getElementById('army-labels');
+                    const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                    text.setAttribute('id', `army-${territoryId}`);
+                    text.setAttribute('class', 'army-count');
+                    text.setAttribute('x', TERRITORIES[territoryId].x);
+                    text.setAttribute('y', TERRITORIES[territoryId].y + 25);
+                    g.appendChild(text);
+                    armyLabel = text;
+                }
+                armyLabel.textContent = territory.armies > 0 ? territory.armies : '';
+                
+                let nameLabel = document.getElementById(`name-${territoryId}`);
+                if (!nameLabel) {
+                    const g = document.getElementById('territory-labels');
+                    const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                    text.setAttribute('id', `name-${territoryId}`);
+                    text.setAttribute('class', 'territory-label');
+                    text.setAttribute('x', TERRITORIES[territoryId].x);
+                    text.setAttribute('y', TERRITORIES[territoryId].y);
+                    text.textContent = TERRITORIES[territoryId].name;
+                    g.appendChild(text);
+                }
+            }
+            
+            function highlightTerritory(territoryId, className) {
+                boardState[territoryId].path.classList.add(className);
+            }
+
+            function clearAllHighlights() {
+                Object.values(boardState).forEach(t => {
+                    if(t.path) t.path.classList.remove('selected-source', 'selectable-target');
+                });
+            }
+
+            function highlightNeighboringEnemies(territoryId) {
+                const owner = boardState[territoryId].owner;
+                TERRITORIES[territoryId].neighbors.forEach(nId => {
+                    if (boardState[nId].owner !== owner) {
+                        highlightTerritory(nId, 'selectable-target');
+                    }
+                });
+            }
+
+            function updatePlayerDisplay() {
+                const currentPlayer = players[currentPlayerIndex];
+                if (!currentPlayer) return;
+                const factionInfo = FACTIONS[currentPlayer.faction];
+                playerNameEl.textContent = currentPlayer.name;
+                playerFactionEl.textContent = currentPlayer.faction;
+                playerInfoDiv.className = `p-4 rounded-lg text-center mb-4 transition-all duration-300 bg-${factionInfo.colorClass}`;
+            }
+
+            function updatePhaseDisplay() {
+                const currentPlayer = players[currentPlayerIndex];
+                actionButton.style.display = 'block';
+                actionButton.disabled = currentPlayer.isAI;
+                
+                switch (gamePhase) {
+                    case 'placement':
+                        phaseTitleEl.textContent = `Claim Phase`;
+                        phaseInstructionEl.textContent = `Claim an unoccupied territory.`;
+                        actionButton.style.display = 'none';
+                        break;
+                    case 'initial_reinforcement':
+                        phaseTitleEl.textContent = `Deploy Armies`;
+                        phaseInstructionEl.textContent = `Place ${currentPlayer.armiesToPlace} armies.`;
+                        actionButton.style.display = 'none';
+                        break;
+                    case 'reinforcement':
+                        phaseTitleEl.textContent = `Reinforce (${reinforcementsToPlace})`;
+                        phaseInstructionEl.textContent = 'Click your territories to place armies.';
+                        actionButton.textContent = 'Begin Attack';
+                        actionButton.className = 'w-full py-4 text-2xl font-bold rounded-lg transition-all duration-300 transform hover:scale-105 shadow-lg bg-red-700 hover:bg-red-800';
+                        break;
+                    case 'attack':
+                        phaseTitleEl.textContent = 'Attack Phase';
+                        phaseInstructionEl.textContent = 'Select one of your territories to attack from.';
+                        actionButton.textContent = 'Fortify / End Turn';
+                        actionButton.className = 'w-full py-4 text-2xl font-bold rounded-lg transition-all duration-300 transform hover:scale-105 shadow-lg bg-yellow-600 hover:bg-yellow-700';
+                        break;
+                    case 'fortify':
+                        phaseTitleEl.textContent = 'Fortify Phase';
+                        phaseInstructionEl.textContent = 'Move armies between connected territories (once).';
+                        actionButton.textContent = 'End Turn';
+                        actionButton.className = 'w-full py-4 text-2xl font-bold rounded-lg transition-all duration-300 transform hover:scale-105 shadow-lg bg-blue-700 hover:bg-blue-800';
+                        break;
+                    case 'game_over':
+                        phaseTitleEl.textContent = `Game Over!`;
+                        actionButton.style.display = 'none';
+                        break;
+                }
+            }
+            
+            function endGame(winner) {
+                gamePhase = 'game_over';
+                updatePhaseDisplay();
+                phaseInstructionEl.textContent = 'All hail the new ruler of Bharata!';
+                playerNameEl.textContent = winner.name;
+                playerFactionEl.textContent = `VICTORIOUS`;
+                const factionInfo = FACTIONS[winner.faction];
+                playerInfoDiv.className = `p-4 rounded-lg text-center mb-4 transition-all duration-300 bg-${factionInfo.colorClass}`;
+            }
+
+            function addLog(message) {
+                const p = document.createElement('p');
+                p.textContent = message;
+                gameLogDiv.appendChild(p);
+                gameLogDiv.scrollTop = gameLogDiv.scrollHeight;
+            }
+
+            function showFloatingMessage(message) {
+                floatingMessage.textContent = message;
+                floatingMessage.style.display = 'block';
+                setTimeout(() => {
+                    floatingMessage.style.display = 'none';
+                }, 2000);
+            }
+
+            function updateGameStatus() {
+                const statusListDiv = document.getElementById('status-list');
+                statusListDiv.innerHTML = ''; 
+
+                const sortedPlayers = [...players].sort((a,b) => {
+                     const aCount = Object.values(boardState).filter(t => t.owner === a.faction).length;
+                     const bCount = Object.values(boardState).filter(t => t.owner === b.faction).length;
+                     return bCount - aCount;
+                });
+
+                sortedPlayers.forEach(player => {
+                    const playerTerritories = Object.values(boardState).filter(t => t.owner === player.faction);
+                    const territoryCount = playerTerritories.length;
+                    const armyCount = playerTerritories.reduce((sum, t) => sum + t.armies, 0);
+                    const factionInfo = FACTIONS[player.faction];
+
+                    const playerStatusDiv = document.createElement('div');
+                    playerStatusDiv.className = 'flex items-center justify-between px-2';
+                    
+                    if (gamePhase !== 'placement' && gamePhase !== 'initial_reinforcement' && territoryCount === 0) {
+                         playerStatusDiv.innerHTML = `
+                            <div class="flex items-center">
+                                <span class="status-dot" style="background-color: ${factionInfo.color};"></span>
+                                <span class="text-gray-500 line-through">${player.name}</span>
+                            </div>
+                            <span class="font-bold text-gray-500">ELIMINATED</span>`;
+                    } else {
+                         playerStatusDiv.innerHTML = `
+                            <div class="flex items-center">
+                                <span class="status-dot" style="background-color: ${factionInfo.color};"></span>
+                                <span>${player.name}</span>
+                            </div>
+                            <div class="font-bold">
+                                <span>${territoryCount} T</span> | <span>${armyCount} A</span>
+                            </div>`;
+                    }
+                    statusListDiv.appendChild(playerStatusDiv);
+                });
+            }
+            
+            function showLiveCombat(attacker, defender, attackerId, defenderId, attackerRolls, defenderRolls) {
+                animateAttackOnMap(attackerId, defenderId);
+                
+                const attackerFaction = FACTIONS[attacker.faction];
+                const defenderFaction = FACTIONS[defender.faction];
+
+                attackerNameLiveEl.textContent = attacker.name;
+                attackerNameLiveEl.className = `text-xl text-${attackerFaction.colorClass}`;
+                attackerDiceLiveDiv.innerHTML = attackerRolls.map(r => `<div class="dice bg-${attackerFaction.colorClass}">?</div>`).join('');
+                
+                defenderNameLiveEl.textContent = defender.name;
+                defenderNameLiveEl.className = `text-xl text-${defenderFaction.colorClass}`;
+                defenderDiceLiveDiv.innerHTML = defenderRolls.map(r => `<div class="dice bg-${defenderFaction.colorClass}">?</div>`).join('');
+
+                combatResultLiveEl.textContent = 'Rolling dice...';
+                liveCombatDisplay.classList.remove('hidden');
+                
+                const allDice = liveCombatDisplay.querySelectorAll('.dice');
+                allDice.forEach(d => d.classList.add('rolling'));
+
+                const rollInterval = setInterval(() => {
+                    allDice.forEach(d => {
+                        d.textContent = Math.floor(Math.random() * 6) + 1;
+                    });
+                }, 100);
+
+                setTimeout(() => {
+                    clearInterval(rollInterval);
+                    allDice.forEach(d => d.classList.remove('rolling'));
+                    
+                    const attackerDiceEls = attackerDiceLiveDiv.querySelectorAll('.dice');
+                    attackerRolls.forEach((roll, i) => {
+                        if(attackerDiceEls[i]) attackerDiceEls[i].textContent = roll;
+                    });
+
+                    const defenderDiceEls = defenderDiceLiveDiv.querySelectorAll('.dice');
+                    defenderRolls.forEach((roll, i) => {
+                        if(defenderDiceEls[i]) defenderDiceEls[i].textContent = roll;
+                    });
+
+                    setTimeout(() => processCombatResults(attackerId, defenderId, attackerRolls, defenderRolls), 500);
+                }, 1500);
+            }
+
+            let moverCallback = null;
+            function showArmyMover(title, description, min, max, onConfirm) {
+                moverTitle.textContent = title;
+                moverDescription.textContent = description;
+                moverSlider.min = min;
+                moverSlider.max = max;
+                moverSlider.value = min;
+                moverAmount.textContent = min;
+                moverCallback = onConfirm;
+                armyMoverModal.style.display = 'flex';
+            }
+
+            function hideArmyMover() {
+                armyMoverModal.style.display = 'none';
+            }
+
+            moverSlider.addEventListener('input', () => moverAmount.textContent = moverSlider.value);
+            moverMinus.addEventListener('click', () => {
+                moverSlider.value = Math.max(parseInt(moverSlider.min), parseInt(moverSlider.value) - 1);
+                moverAmount.textContent = moverSlider.value;
+            });
+            moverPlus.addEventListener('click', () => {
+                moverSlider.value = Math.min(parseInt(moverSlider.max), parseInt(moverSlider.value) + 1);
+                moverAmount.textContent = moverSlider.value;
+            });
+            moverConfirm.addEventListener('click', () => {
+                if (moverCallback) moverCallback(parseInt(moverSlider.value));
+            });
+
+
+            // --- UTILITY FUNCTIONS ---
+            function rollDice(count) {
+                const rolls = [];
+                for (let i = 0; i < count; i++) rolls.push(Math.floor(Math.random() * 6) + 1);
+                return rolls.sort((a, b) => b - a); // Sort descending
+            }
+            
+            function animateAttackOnMap(attackerId, defenderId) {
+                const attackAnimationsGroup = document.getElementById('attack-animations');
+                if (!attackAnimationsGroup) return;
+
+                const fromTerritory = TERRITORIES[attackerId];
+                const toTerritory = TERRITORIES[defenderId];
+                const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                
+                line.setAttribute('x1', fromTerritory.x);
+                line.setAttribute('y1', fromTerritory.y);
+                line.setAttribute('x2', toTerritory.x);
+                line.setAttribute('y2', toTerritory.y);
+                line.setAttribute('id', 'attack-line');
+
+                const length = Math.hypot(toTerritory.x - fromTerritory.x, toTerritory.y - fromTerritory.y);
+                line.style.strokeDasharray = length;
+                line.style.strokeDashoffset = length;
+                
+                attackAnimationsGroup.appendChild(line);
+
+                // Trigger animation
+                setTimeout(() => {
+                    line.style.strokeDashoffset = 0;
+                }, 10);
+
+                // Clean up
+                setTimeout(() => {
+                    if(line) line.remove();
+                }, 1500); 
+            }
+
+            function isPathBetween(startId, endId, faction) {
+                // BFS to check for a path of friendly territories
+                let queue = [startId];
+                let visited = new Set([startId]);
+                while(queue.length > 0) {
+                    const currentId = queue.shift();
+                    if(currentId === endId) return true;
+
+                    for(const neighborId of TERRITORIES[currentId].neighbors) {
+                        if(!visited.has(neighborId) && boardState[neighborId].owner === faction) {
+                            visited.add(neighborId);
+                            queue.push(neighborId);
+                        }
+                    }
+                }
+                return false;
+            }
+
+            // --- BIND EVENTS ---
+            document.getElementById('map-container').addEventListener('click', onTerritoryClick);
+
+
+            // Start the game initialization
+            init();
+        });
+    </script>
+</body>
+</html>
+
